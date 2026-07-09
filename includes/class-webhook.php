@@ -257,8 +257,8 @@ class WCMW_Webhook {
 		return array(
 			'order_id'       => true,
 			'customer_name'  => true,
-			'customer_email' => true,
-			'customer_phone' => true,
+			'customer_email' => false,
+			'customer_phone' => false,
 			'product_name'   => true,
 			'total_amount'   => true,
 			'order_date'     => true,
