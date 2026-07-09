@@ -19,6 +19,7 @@ class WCMW_Admin {
 		add_filter( 'woocommerce_product_data_tabs', array( $this, 'add_product_tab' ) );
 		add_action( 'woocommerce_product_data_panels', array( $this, 'render_product_panel' ) );
 		add_action( 'woocommerce_process_product_meta', array( $this, 'save_product_meta' ) );
+		add_action( 'admin_notices', array( $this, 'show_product_https_error' ) );
 
 		// 플러그인 목록에 "업데이트 확인" 링크 추가
 		add_filter( 'plugin_action_links_wc-order-webhook/wc-order-webhook.php', array( $this, 'add_action_links' ) );
@@ -119,6 +120,11 @@ class WCMW_Admin {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		if ( ! empty( $_GET['saved'] ) ) {
 			echo '<div class="notice notice-success is-dismissible"><p>설정이 저장되었습니다.</p></div>';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ( $_GET['error'] ?? '' ) === 'https_required' ) {
+			echo '<div class="notice notice-error is-dismissible"><p><strong>WC Order Webhook:</strong> 웹훅 URL은 <code>https://</code>로 시작해야 합니다. 고객 정보 보호를 위해 HTTP는 허용되지 않습니다.</p></div>';
 		}
 
 		echo '<nav class="nav-tab-wrapper">';
@@ -263,7 +269,12 @@ class WCMW_Admin {
 			wp_die( '권한이 없습니다.' );
 		}
 
-		update_option( 'wcmw_test_url', esc_url_raw( wp_unslash( $_POST['wcmw_test_url'] ?? '' ) ) );
+		$test_url = esc_url_raw( wp_unslash( $_POST['wcmw_test_url'] ?? '' ) );
+		if ( ! empty( $test_url ) && ! str_starts_with( $test_url, 'https://' ) ) {
+			wp_safe_redirect( add_query_arg( array( 'page' => 'wc-order-webhook', 'error' => 'https_required' ), admin_url( 'admin.php' ) ) );
+			exit;
+		}
+		update_option( 'wcmw_test_url', $test_url );
 
 		$fields = WCMW_Webhook::default_fields();
 		foreach ( array_keys( $fields ) as $key ) {
@@ -409,7 +420,21 @@ class WCMW_Admin {
 		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce already verifies nonce in woocommerce_process_product_meta
 		update_post_meta( $post_id, '_wcmw_product_enabled', ! empty( $_POST['_wcmw_product_enabled'] ) ? '1' : '' );
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
-		update_post_meta( $post_id, '_wcmw_product_url', esc_url_raw( wp_unslash( $_POST['_wcmw_product_url'] ?? '' ) ) );
+		$url = esc_url_raw( wp_unslash( $_POST['_wcmw_product_url'] ?? '' ) );
+		if ( ! empty( $url ) && ! str_starts_with( $url, 'https://' ) ) {
+			set_transient( 'wcmw_https_error_' . get_current_user_id(), true, 60 );
+			$url = '';
+		}
+		update_post_meta( $post_id, '_wcmw_product_url', $url );
+	}
+
+	public function show_product_https_error(): void {
+		if ( ! get_transient( 'wcmw_https_error_' . get_current_user_id() ) ) {
+			return;
+		}
+		delete_transient( 'wcmw_https_error_' . get_current_user_id() );
+		echo '<div class="notice notice-error is-dismissible"><p><strong>WC Order Webhook:</strong> 웹훅 URL은 <code>https://</code>로 시작해야 합니다. HTTP URL은 저장되지 않았습니다.</p></div>';
 	}
 }

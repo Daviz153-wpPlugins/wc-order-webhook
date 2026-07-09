@@ -245,10 +245,14 @@ class WCMW_Webhook {
 	}
 
 	/**
-	 * 웹훅 URL이 내부 네트워크 주소(SSRF 공격 벡터)를 가리키지 않는지 검증.
+	 * 웹훅 URL이 안전한지 검증. HTTPS 필수, 내부 네트워크 주소(SSRF 공격 벡터) 차단.
 	 * RFC1918 사설 대역, 루프백, 링크로컬, 예약 대역을 모두 차단.
 	 */
 	public static function is_safe_url( string $url ): bool {
+		if ( ! str_starts_with( $url, 'https://' ) ) {
+			return false;
+		}
+
 		$host = parse_url( $url, PHP_URL_HOST );
 		if ( ! $host ) {
 			return false;
