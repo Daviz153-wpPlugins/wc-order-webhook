@@ -180,11 +180,19 @@ class WCMW_Webhook {
 		}
 	}
 
+	private static function mask_url( string $url ): string {
+		$parsed = wp_parse_url( $url );
+		$host   = ( $parsed['scheme'] ?? 'https' ) . '://' . ( $parsed['host'] ?? '' );
+		$port   = ! empty( $parsed['port'] ) ? ':' . $parsed['port'] : '';
+		return $host . $port . '/***';
+	}
+
 	private static function notify_admin( int $order_id, string $url, string $error, bool $is_permanent = false, string $product_name = '', ?WC_Order $order = null ): void {
-		$admin_email = get_option( 'admin_email' );
-		$site_name   = get_bloginfo( 'name' );
-		$logs_url    = admin_url( 'admin.php?page=wc-order-webhook&tab=logs' );
-		$order_url   = admin_url( "admin.php?page=wc-orders&action=edit&id={$order_id}" );
+		$admin_email  = get_option( 'admin_email' );
+		$site_name    = get_bloginfo( 'name' );
+		$logs_url     = admin_url( 'admin.php?page=wc-order-webhook&tab=logs' );
+		$order_url    = admin_url( "admin.php?page=wc-orders&action=edit&id={$order_id}" );
+		$masked_url   = self::mask_url( $url );
 
 		$customer_lines = '';
 		$order          = $order ?? wc_get_order( $order_id );
@@ -204,7 +212,7 @@ class WCMW_Webhook {
 			$subject = "[{$site_name}] 웹훅 재시도 실패 (수동 확인 필요) — 주문 #{$order_id}";
 			$body    = "주문 #{$order_id}의 웹훅이 자동 재시도 후에도 실패하였습니다.\n\n"
 					. $order_info
-					. "\n웹훅 URL: {$url}\n"
+					. "\n웹훅 URL: {$masked_url}\n"
 					. "오류: {$error}\n\n"
 					. "주문 확인: {$order_url}\n"
 					. "발송 로그: {$logs_url}";
@@ -212,7 +220,7 @@ class WCMW_Webhook {
 			$subject = "[{$site_name}] 웹훅 발송 실패 — 주문 #{$order_id}";
 			$body    = "주문 #{$order_id}의 웹훅 발송에 실패하였습니다.\n\n"
 					. $order_info
-					. "\n웹훅 URL: {$url}\n"
+					. "\n웹훅 URL: {$masked_url}\n"
 					. "오류: {$error}\n\n"
 					. "1시간 후 자동으로 재시도됩니다.\n"
 					. "주문 확인: {$order_url}\n"
