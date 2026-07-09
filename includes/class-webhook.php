@@ -252,7 +252,7 @@ class WCMW_Webhook {
 		);
 	}
 
-	private static function sign_payload( string $body ): string {
+	public static function sign_payload( string $body ): string {
 		$secret = (string) get_option( 'wcmw_secret', '' );
 		return 'sha256=' . hash_hmac( 'sha256', $body, $secret );
 	}

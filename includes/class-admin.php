@@ -343,11 +343,15 @@ class WCMW_Admin {
 			'currency'       => 'KRW',
 		);
 
+		$body     = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 		$response = wp_remote_post(
 			$url,
 			array(
-				'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-				'body'    => wp_json_encode( $payload, JSON_UNESCAPED_UNICODE ),
+				'headers' => array(
+					'Content-Type'        => 'application/json; charset=utf-8',
+					'X-Webhook-Signature' => WCMW_Webhook::sign_payload( $body ),
+				),
+				'body'    => $body,
 				'timeout' => 10,
 			)
 		);
