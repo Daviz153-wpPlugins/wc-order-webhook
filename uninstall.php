@@ -14,6 +14,7 @@ delete_option( 'wcmw_webhook_url' );
 delete_option( 'wcmw_test_url' );
 delete_option( 'wcmw_fields' );
 delete_option( 'wcmw_db_version' );
+delete_option( 'wcmw_secret' );
 
 // WP Cron 예약 이벤트 삭제
 wp_unschedule_hook( 'wcmw_do_send' );

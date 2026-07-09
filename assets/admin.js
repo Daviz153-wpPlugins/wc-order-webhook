@@ -27,6 +27,29 @@
         });
     }
 
+    // Settings page: Toggle + copy secret key
+    var toggleSecretBtn = document.getElementById('wcmw-toggle-secret');
+    var secretEl        = document.getElementById('wcmw-secret');
+    var secretMaskEl    = document.getElementById('wcmw-secret-mask');
+    if (toggleSecretBtn && secretEl && secretMaskEl) {
+        toggleSecretBtn.addEventListener('click', function () {
+            var hidden = secretEl.style.display === 'none';
+            secretEl.style.display     = hidden ? '' : 'none';
+            secretMaskEl.style.display = hidden ? 'none' : '';
+            toggleSecretBtn.textContent = hidden ? '숨기기' : '표시';
+        });
+    }
+    var copySecretBtn = document.getElementById('wcmw-copy-secret');
+    if (copySecretBtn && secretEl) {
+        copySecretBtn.addEventListener('click', function () {
+            var secret = secretEl.textContent.trim();
+            navigator.clipboard.writeText(secret).then(function () {
+                copySecretBtn.textContent = '복사됨!';
+                setTimeout(function () { copySecretBtn.textContent = '복사'; }, 1500);
+            });
+        });
+    }
+
     // Logs page: Clear logs button
     var clearBtn = document.getElementById('wcmw-clear-btn');
     if (clearBtn) {

@@ -15,6 +15,11 @@ class WCMW_Webhook {
 			return;
 		}
 
+		if ( '' === (string) get_option( 'wcmw_secret', '' ) ) {
+			WCMW_Logger::insert( $order_id, 'failed', '웹훅 서명 시크릿이 설정되지 않았습니다.', '' );
+			return;
+		}
+
 		$fields        = get_option( 'wcmw_fields', self::default_fields() );
 		$sent_products = $order->get_meta( '_wcmw_sent_products' ) ?: array();
 		$updated       = false;
@@ -38,12 +43,21 @@ class WCMW_Webhook {
 				continue;
 			}
 
+			if ( ! self::is_safe_url( $url ) ) {
+				WCMW_Logger::insert( $order_id, 'failed', '허용되지 않는 URL (내부 주소)', $url );
+				continue;
+			}
+
 			$payload  = self::build_payload( $order, $item, $fields );
+			$body     = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 			$response = wp_remote_post(
 				$url,
 				array(
-					'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-					'body'    => wp_json_encode( $payload, JSON_UNESCAPED_UNICODE ),
+					'headers' => array(
+						'Content-Type'        => 'application/json; charset=utf-8',
+						'X-Webhook-Signature' => self::sign_payload( $body ),
+					),
+					'body'    => $body,
 					'timeout' => 10,
 				)
 			);
@@ -112,12 +126,21 @@ class WCMW_Webhook {
 				continue;
 			}
 
+			if ( ! self::is_safe_url( $url ) ) {
+				WCMW_Logger::mark_retried( $log_id, 'permanently_failed', '허용되지 않는 URL (내부 주소)', $new_count );
+				continue;
+			}
+
 			$payload  = self::build_payload( $order, $matched_item, $fields );
+			$body     = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 			$response = wp_remote_post(
 				$url,
 				array(
-					'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-					'body'    => wp_json_encode( $payload, JSON_UNESCAPED_UNICODE ),
+					'headers' => array(
+						'Content-Type'        => 'application/json; charset=utf-8',
+						'X-Webhook-Signature' => self::sign_payload( $body ),
+					),
+					'body'    => $body,
 					'timeout' => 10,
 				)
 			);
@@ -157,11 +180,19 @@ class WCMW_Webhook {
 		}
 	}
 
+	private static function mask_url( string $url ): string {
+		$parsed = wp_parse_url( $url );
+		$host   = ( $parsed['scheme'] ?? 'https' ) . '://' . ( $parsed['host'] ?? '' );
+		$port   = ! empty( $parsed['port'] ) ? ':' . $parsed['port'] : '';
+		return $host . $port . '/***';
+	}
+
 	private static function notify_admin( int $order_id, string $url, string $error, bool $is_permanent = false, string $product_name = '', ?WC_Order $order = null ): void {
-		$admin_email = get_option( 'admin_email' );
-		$site_name   = get_bloginfo( 'name' );
-		$logs_url    = admin_url( 'admin.php?page=wc-order-webhook&tab=logs' );
-		$order_url   = admin_url( "admin.php?page=wc-orders&action=edit&id={$order_id}" );
+		$admin_email  = get_option( 'admin_email' );
+		$site_name    = get_bloginfo( 'name' );
+		$logs_url     = admin_url( 'admin.php?page=wc-order-webhook&tab=logs' );
+		$order_url    = admin_url( "admin.php?page=wc-orders&action=edit&id={$order_id}" );
+		$masked_url   = self::mask_url( $url );
 
 		$customer_lines = '';
 		$order          = $order ?? wc_get_order( $order_id );
@@ -171,8 +202,8 @@ class WCMW_Webhook {
 			$phone = $order->get_billing_phone();
 
 			$customer_lines .= $name ? "주문자: {$name}\n" : '';
-			$customer_lines .= $email ? "이메일: {$email}\n" : '';
-			$customer_lines .= $phone ? "연락처: {$phone}\n" : '';
+			$customer_lines .= $email ? "이메일: " . self::mask_email( $email ) . "\n" : '';
+			$customer_lines .= $phone ? "연락처: " . self::mask_phone( $phone ) . "\n" : '';
 		}
 
 		$order_info = ( $product_name ? "상품명: {$product_name}\n" : '' ) . $customer_lines;
@@ -181,7 +212,7 @@ class WCMW_Webhook {
 			$subject = "[{$site_name}] 웹훅 재시도 실패 (수동 확인 필요) — 주문 #{$order_id}";
 			$body    = "주문 #{$order_id}의 웹훅이 자동 재시도 후에도 실패하였습니다.\n\n"
 					. $order_info
-					. "\n웹훅 URL: {$url}\n"
+					. "\n웹훅 URL: {$masked_url}\n"
 					. "오류: {$error}\n\n"
 					. "주문 확인: {$order_url}\n"
 					. "발송 로그: {$logs_url}";
@@ -189,7 +220,7 @@ class WCMW_Webhook {
 			$subject = "[{$site_name}] 웹훅 발송 실패 — 주문 #{$order_id}";
 			$body    = "주문 #{$order_id}의 웹훅 발송에 실패하였습니다.\n\n"
 					. $order_info
-					. "\n웹훅 URL: {$url}\n"
+					. "\n웹훅 URL: {$masked_url}\n"
 					. "오류: {$error}\n\n"
 					. "1시간 후 자동으로 재시도됩니다.\n"
 					. "주문 확인: {$order_url}\n"
@@ -226,18 +257,75 @@ class WCMW_Webhook {
 		return array(
 			'order_id'       => true,
 			'customer_name'  => true,
-			'customer_email' => true,
-			'customer_phone' => true,
+			'customer_email' => false,
+			'customer_phone' => false,
 			'product_name'   => true,
 			'total_amount'   => true,
 			'order_date'     => true,
 		);
 	}
 
+	public static function sign_payload( string $body ): string {
+		$secret = (string) get_option( 'wcmw_secret', '' );
+		if ( '' === $secret ) {
+			return 'sha256=unsigned';
+		}
+		return 'sha256=' . hash_hmac( 'sha256', $body, $secret );
+	}
+
+	private static function mask_email( string $email ): string {
+		$parts = explode( '@', $email, 2 );
+		if ( count( $parts ) !== 2 ) {
+			return '***';
+		}
+		[ $local, $domain ] = $parts;
+		$visible = min( 2, strlen( $local ) );
+		return substr( $local, 0, $visible ) . str_repeat( '*', max( 0, strlen( $local ) - $visible ) ) . '@' . $domain;
+	}
+
+	private static function mask_phone( string $phone ): string {
+		// 010-1234-5678 또는 01012345678 형식 모두 처리
+		$masked = preg_replace( '/(\d{2,3})-?(\d{3,4})-?(\d{4})/', '$1-****-$3', $phone );
+		return $masked ?? $phone;
+	}
+
+	/**
+	 * 웹훅 URL이 안전한지 검증. HTTPS 필수, 내부 네트워크 주소(SSRF 공격 벡터) 차단.
+	 * RFC1918 사설 대역, 루프백, 링크로컬, 예약 대역을 모두 차단.
+	 */
+	public static function is_safe_url( string $url ): bool {
+		if ( ! str_starts_with( $url, 'https://' ) ) {
+			return false;
+		}
+
+		$host = parse_url( $url, PHP_URL_HOST );
+		if ( ! $host ) {
+			return false;
+		}
+
+		$ip = gethostbyname( $host );
+
+		// gethostbyname은 DNS 조회 실패 시 입력값을 그대로 반환.
+		// 반환값이 입력과 같고 유효한 IP도 아니면 해석 불가 — 차단.
+		if ( $ip === $host && ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+			return false;
+		}
+
+		return filter_var(
+			$ip,
+			FILTER_VALIDATE_IP,
+			FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+		) !== false;
+	}
+
 	public static function test_send(): array {
 		$url = get_option( 'wcmw_test_url', '' );
 		if ( empty( $url ) ) {
 			return array( 'success' => false, 'message' => '테스트 URL이 설정되지 않았습니다.' );
+		}
+
+		if ( ! self::is_safe_url( $url ) ) {
+			return array( 'success' => false, 'message' => '허용되지 않는 URL입니다. 내부 주소로는 발송할 수 없습니다.' );
 		}
 
 		$payload = array(
@@ -252,11 +340,15 @@ class WCMW_Webhook {
 			'currency'       => 'KRW',
 		);
 
+		$body     = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 		$response = wp_remote_post(
 			$url,
 			array(
-				'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-				'body'    => wp_json_encode( $payload, JSON_UNESCAPED_UNICODE ),
+				'headers' => array(
+					'Content-Type'        => 'application/json; charset=utf-8',
+					'X-Webhook-Signature' => self::sign_payload( $body ),
+				),
+				'body'    => $body,
 				'timeout' => 10,
 			)
 		);

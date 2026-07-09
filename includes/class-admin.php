@@ -19,6 +19,7 @@ class WCMW_Admin {
 		add_filter( 'woocommerce_product_data_tabs', array( $this, 'add_product_tab' ) );
 		add_action( 'woocommerce_product_data_panels', array( $this, 'render_product_panel' ) );
 		add_action( 'woocommerce_process_product_meta', array( $this, 'save_product_meta' ) );
+		add_action( 'admin_notices', array( $this, 'show_product_https_error' ) );
 
 		// 플러그인 목록에 "업데이트 확인" 링크 추가
 		add_filter( 'plugin_action_links_wc-order-webhook/wc-order-webhook.php', array( $this, 'add_action_links' ) );
@@ -121,6 +122,11 @@ class WCMW_Admin {
 			echo '<div class="notice notice-success is-dismissible"><p>설정이 저장되었습니다.</p></div>';
 		}
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ( $_GET['error'] ?? '' ) === 'https_required' ) {
+			echo '<div class="notice notice-error is-dismissible"><p><strong>WC Order Webhook:</strong> 웹훅 URL은 <code>https://</code>로 시작해야 합니다. 고객 정보 보호를 위해 HTTP는 허용되지 않습니다.</p></div>';
+		}
+
 		echo '<nav class="nav-tab-wrapper">';
 		$this->nav_tab( 'settings', '설정', $tab );
 		$this->nav_tab( 'logs', '로그', $tab );
@@ -199,6 +205,19 @@ class WCMW_Admin {
 						<p class="description">실제 주문에 사용되지 않습니다. 상품별 웹훅 URL은 각 상품 편집 페이지 → <strong>웹훅</strong> 탭에서 설정하세요.</p>
 					</td>
 				</tr>
+				<tr>
+					<th>웹훅 서명 시크릿</th>
+					<td>
+						<span id="wcmw-secret-mask" style="font-family:monospace;letter-spacing:2px">••••••••••••••••</span>
+						<code id="wcmw-secret" style="display:none;word-break:break-all;user-select:all"><?= esc_html( get_option( 'wcmw_secret', '' ) ); ?></code>
+						<button type="button" id="wcmw-toggle-secret" class="button button-secondary" style="margin-left:8px;vertical-align:middle">표시</button>
+						<button type="button" id="wcmw-copy-secret" class="button button-secondary" style="margin-left:4px;vertical-align:middle">복사</button>
+						<p class="description">
+							모든 웹훅 요청에 <code>X-Webhook-Signature: sha256=&lt;HMAC-SHA256(body, secret)&gt;</code> 헤더가 포함됩니다.<br>
+							수신 서버에서 이 시크릿으로 서명을 검증하세요. <strong>절대 외부에 노출하지 마십시오.</strong>
+						</p>
+					</td>
+				</tr>
 			</table>
 
 			<div class="wcmw-actions">
@@ -263,7 +282,12 @@ class WCMW_Admin {
 			wp_die( '권한이 없습니다.' );
 		}
 
-		update_option( 'wcmw_test_url', esc_url_raw( wp_unslash( $_POST['wcmw_test_url'] ?? '' ) ) );
+		$test_url = esc_url_raw( wp_unslash( $_POST['wcmw_test_url'] ?? '' ) );
+		if ( ! empty( $test_url ) && ! str_starts_with( $test_url, 'https://' ) ) {
+			wp_safe_redirect( add_query_arg( array( 'page' => 'wc-order-webhook', 'error' => 'https_required' ), admin_url( 'admin.php' ) ) );
+			exit;
+		}
+		update_option( 'wcmw_test_url', $test_url );
 
 		$fields = WCMW_Webhook::default_fields();
 		foreach ( array_keys( $fields ) as $key ) {
@@ -301,6 +325,11 @@ class WCMW_Admin {
 			return;
 		}
 
+		if ( ! WCMW_Webhook::is_safe_url( $url ) ) {
+			wp_send_json( array( 'success' => false, 'message' => '허용되지 않는 URL입니다. 내부 주소로는 발송할 수 없습니다.' ) );
+			return;
+		}
+
 		$product_id   = absint( wp_unslash( $_POST['product_id'] ?? 0 ) );
 		$product_name = $product_id ? get_the_title( $product_id ) : '테스트 상품';
 
@@ -316,11 +345,15 @@ class WCMW_Admin {
 			'currency'       => 'KRW',
 		);
 
+		$body     = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 		$response = wp_remote_post(
 			$url,
 			array(
-				'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-				'body'    => wp_json_encode( $payload, JSON_UNESCAPED_UNICODE ),
+				'headers' => array(
+					'Content-Type'        => 'application/json; charset=utf-8',
+					'X-Webhook-Signature' => WCMW_Webhook::sign_payload( $body ),
+				),
+				'body'    => $body,
 				'timeout' => 10,
 			)
 		);
@@ -404,7 +437,21 @@ class WCMW_Admin {
 		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce already verifies nonce in woocommerce_process_product_meta
 		update_post_meta( $post_id, '_wcmw_product_enabled', ! empty( $_POST['_wcmw_product_enabled'] ) ? '1' : '' );
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
-		update_post_meta( $post_id, '_wcmw_product_url', esc_url_raw( wp_unslash( $_POST['_wcmw_product_url'] ?? '' ) ) );
+		$url = esc_url_raw( wp_unslash( $_POST['_wcmw_product_url'] ?? '' ) );
+		if ( ! empty( $url ) && ! str_starts_with( $url, 'https://' ) ) {
+			set_transient( 'wcmw_https_error_' . get_current_user_id(), true, 60 );
+			$url = '';
+		}
+		update_post_meta( $post_id, '_wcmw_product_url', $url );
+	}
+
+	public function show_product_https_error(): void {
+		if ( ! get_transient( 'wcmw_https_error_' . get_current_user_id() ) ) {
+			return;
+		}
+		delete_transient( 'wcmw_https_error_' . get_current_user_id() );
+		echo '<div class="notice notice-error is-dismissible"><p><strong>WC Order Webhook:</strong> 웹훅 URL은 <code>https://</code>로 시작해야 합니다. HTTP URL은 저장되지 않았습니다.</p></div>';
 	}
 }
