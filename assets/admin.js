@@ -27,6 +27,18 @@
         });
     }
 
+    // Settings page: Copy secret key
+    var copySecretBtn = document.getElementById('wcmw-copy-secret');
+    if (copySecretBtn) {
+        copySecretBtn.addEventListener('click', function () {
+            var secret = document.getElementById('wcmw-secret').textContent.trim();
+            navigator.clipboard.writeText(secret).then(function () {
+                copySecretBtn.textContent = '복사됨!';
+                setTimeout(function () { copySecretBtn.textContent = '복사'; }, 1500);
+            });
+        });
+    }
+
     // Logs page: Clear logs button
     var clearBtn = document.getElementById('wcmw-clear-btn');
     if (clearBtn) {

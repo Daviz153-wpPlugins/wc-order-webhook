@@ -36,6 +36,9 @@ register_activation_hook(
 		require_once WCMW_PATH . 'includes/class-logger.php';
 		WCMW_Logger::create_table();
 		wp_schedule_event( time(), 'hourly', 'wcmw_retry_failed_webhooks' );
+		if ( ! get_option( 'wcmw_secret' ) ) {
+			update_option( 'wcmw_secret', wp_generate_password( 32, false ) );
+		}
 	}
 );
 
@@ -66,6 +69,12 @@ add_action(
 		require_once WCMW_PATH . 'includes/class-updater.php';
 
 		WCMW_Logger::maybe_upgrade();
+
+		// 기존 설치(재활성화 없이 업데이트된 경우) 시크릿 보장
+		if ( ! get_option( 'wcmw_secret' ) ) {
+			update_option( 'wcmw_secret', wp_generate_password( 32, false ) );
+		}
+
 		new WCOW_Updater();
 
 		add_action( 'woocommerce_payment_complete', array( 'WCMW_Webhook', 'schedule_send' ), 10, 1 );

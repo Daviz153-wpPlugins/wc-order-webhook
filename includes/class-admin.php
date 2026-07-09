@@ -205,6 +205,17 @@ class WCMW_Admin {
 						<p class="description">실제 주문에 사용되지 않습니다. 상품별 웹훅 URL은 각 상품 편집 페이지 → <strong>웹훅</strong> 탭에서 설정하세요.</p>
 					</td>
 				</tr>
+				<tr>
+					<th>웹훅 서명 시크릿</th>
+					<td>
+						<code id="wcmw-secret" style="word-break:break-all;user-select:all"><?= esc_html( get_option( 'wcmw_secret', '' ) ); ?></code>
+						<button type="button" id="wcmw-copy-secret" class="button button-secondary" style="margin-left:8px;vertical-align:middle">복사</button>
+						<p class="description">
+							모든 웹훅 요청에 <code>X-Webhook-Signature: sha256=&lt;HMAC-SHA256(body, secret)&gt;</code> 헤더가 포함됩니다.<br>
+							수신 서버에서 이 시크릿으로 서명을 검증하세요. <strong>절대 외부에 노출하지 마십시오.</strong>
+						</p>
+					</td>
+				</tr>
 			</table>
 
 			<div class="wcmw-actions">

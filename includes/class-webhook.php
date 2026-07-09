@@ -44,11 +44,15 @@ class WCMW_Webhook {
 			}
 
 			$payload  = self::build_payload( $order, $item, $fields );
+			$body     = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 			$response = wp_remote_post(
 				$url,
 				array(
-					'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-					'body'    => wp_json_encode( $payload, JSON_UNESCAPED_UNICODE ),
+					'headers' => array(
+						'Content-Type'        => 'application/json; charset=utf-8',
+						'X-Webhook-Signature' => self::sign_payload( $body ),
+					),
+					'body'    => $body,
 					'timeout' => 10,
 				)
 			);
@@ -123,11 +127,15 @@ class WCMW_Webhook {
 			}
 
 			$payload  = self::build_payload( $order, $matched_item, $fields );
+			$body     = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 			$response = wp_remote_post(
 				$url,
 				array(
-					'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-					'body'    => wp_json_encode( $payload, JSON_UNESCAPED_UNICODE ),
+					'headers' => array(
+						'Content-Type'        => 'application/json; charset=utf-8',
+						'X-Webhook-Signature' => self::sign_payload( $body ),
+					),
+					'body'    => $body,
 					'timeout' => 10,
 				)
 			);
@@ -244,6 +252,11 @@ class WCMW_Webhook {
 		);
 	}
 
+	private static function sign_payload( string $body ): string {
+		$secret = (string) get_option( 'wcmw_secret', '' );
+		return 'sha256=' . hash_hmac( 'sha256', $body, $secret );
+	}
+
 	private static function mask_email( string $email ): string {
 		$parts = explode( '@', $email, 2 );
 		if ( count( $parts ) !== 2 ) {
@@ -311,11 +324,15 @@ class WCMW_Webhook {
 			'currency'       => 'KRW',
 		);
 
+		$body     = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 		$response = wp_remote_post(
 			$url,
 			array(
-				'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-				'body'    => wp_json_encode( $payload, JSON_UNESCAPED_UNICODE ),
+				'headers' => array(
+					'Content-Type'        => 'application/json; charset=utf-8',
+					'X-Webhook-Signature' => self::sign_payload( $body ),
+				),
+				'body'    => $body,
 				'timeout' => 10,
 			)
 		);
