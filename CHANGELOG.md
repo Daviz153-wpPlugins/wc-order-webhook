@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.1.6 — 2026-07-09
+
+### 보안
+- SSRF 방지 — `is_safe_url()` 추가: HTTPS 필수 + DNS 해석 후 RFC1918·루프백·링크로컬·예약 대역 차단 (send·retry·test 전 경로 적용)
+- HMAC-SHA256 서명 — `X-Webhook-Signature: sha256=<hash>` 헤더를 모든 웹훅 발송 경로에 추가
+- 웹훅 시크릿 자동 생성 — 활성화 및 `plugins_loaded` 시 `wcmw_secret` 옵션 자동 생성 (32자 랜덤)
+- 시크릿 UI 보호 — 관리자 설정 페이지에서 기본값 마스킹(`••••••••`) + 표시/숨기기 토글 + 클립보드 복사 버튼
+- PII 마스킹 — 관리자 실패 알림 이메일에서 수신자 이메일·전화번호·웹훅 URL 마스킹 처리
+- 최소 데이터 원칙 — `customer_email`, `customer_phone` 기본 전송 비활성화
+- HTTPS 저장 시 검증 — 설정 저장 및 상품 메타 저장 시 HTTP URL 거부
+- 플러그인 제거 시 시크릿 삭제 — `uninstall.php`에 `wcmw_secret` 옵션 정리 추가
+
+---
+
 ## v1.1.0 — 2026-06-14
 
 ### 추가
