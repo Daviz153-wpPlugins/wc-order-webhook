@@ -181,8 +181,8 @@ class WCMW_Webhook {
 			$phone = $order->get_billing_phone();
 
 			$customer_lines .= $name ? "주문자: {$name}\n" : '';
-			$customer_lines .= $email ? "이메일: {$email}\n" : '';
-			$customer_lines .= $phone ? "연락처: {$phone}\n" : '';
+			$customer_lines .= $email ? "이메일: " . self::mask_email( $email ) . "\n" : '';
+			$customer_lines .= $phone ? "연락처: " . self::mask_phone( $phone ) . "\n" : '';
 		}
 
 		$order_info = ( $product_name ? "상품명: {$product_name}\n" : '' ) . $customer_lines;
@@ -242,6 +242,22 @@ class WCMW_Webhook {
 			'total_amount'   => true,
 			'order_date'     => true,
 		);
+	}
+
+	private static function mask_email( string $email ): string {
+		$parts = explode( '@', $email, 2 );
+		if ( count( $parts ) !== 2 ) {
+			return '***';
+		}
+		[ $local, $domain ] = $parts;
+		$visible = min( 2, strlen( $local ) );
+		return substr( $local, 0, $visible ) . str_repeat( '*', max( 0, strlen( $local ) - $visible ) ) . '@' . $domain;
+	}
+
+	private static function mask_phone( string $phone ): string {
+		// 010-1234-5678 또는 01012345678 형식 모두 처리
+		$masked = preg_replace( '/(\d{2,3})-?(\d{3,4})-?(\d{4})/', '$1-****-$3', $phone );
+		return $masked ?? $phone;
 	}
 
 	/**
