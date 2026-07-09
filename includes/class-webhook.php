@@ -15,6 +15,11 @@ class WCMW_Webhook {
 			return;
 		}
 
+		if ( '' === (string) get_option( 'wcmw_secret', '' ) ) {
+			WCMW_Logger::insert( $order_id, 'failed', '웹훅 서명 시크릿이 설정되지 않았습니다.', '' );
+			return;
+		}
+
 		$fields        = get_option( 'wcmw_fields', self::default_fields() );
 		$sent_products = $order->get_meta( '_wcmw_sent_products' ) ?: array();
 		$updated       = false;
@@ -254,6 +259,9 @@ class WCMW_Webhook {
 
 	public static function sign_payload( string $body ): string {
 		$secret = (string) get_option( 'wcmw_secret', '' );
+		if ( '' === $secret ) {
+			return 'sha256=unsigned';
+		}
 		return 'sha256=' . hash_hmac( 'sha256', $body, $secret );
 	}
 
