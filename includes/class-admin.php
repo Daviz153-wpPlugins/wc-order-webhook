@@ -301,6 +301,11 @@ class WCMW_Admin {
 			return;
 		}
 
+		if ( ! WCMW_Webhook::is_safe_url( $url ) ) {
+			wp_send_json( array( 'success' => false, 'message' => '허용되지 않는 URL입니다. 내부 주소로는 발송할 수 없습니다.' ) );
+			return;
+		}
+
 		$product_id   = absint( wp_unslash( $_POST['product_id'] ?? 0 ) );
 		$product_name = $product_id ? get_the_title( $product_id ) : '테스트 상품';
 

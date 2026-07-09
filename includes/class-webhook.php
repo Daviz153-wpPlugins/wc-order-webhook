@@ -38,6 +38,11 @@ class WCMW_Webhook {
 				continue;
 			}
 
+			if ( ! self::is_safe_url( $url ) ) {
+				WCMW_Logger::insert( $order_id, 'failed', '허용되지 않는 URL (내부 주소)', $url );
+				continue;
+			}
+
 			$payload  = self::build_payload( $order, $item, $fields );
 			$response = wp_remote_post(
 				$url,
@@ -109,6 +114,11 @@ class WCMW_Webhook {
 
 			if ( ! $matched_item ) {
 				WCMW_Logger::mark_retried( $log_id, 'permanently_failed', '상품 웹훅 URL이 변경되었거나 상품이 삭제됨', $new_count );
+				continue;
+			}
+
+			if ( ! self::is_safe_url( $url ) ) {
+				WCMW_Logger::mark_retried( $log_id, 'permanently_failed', '허용되지 않는 URL (내부 주소)', $new_count );
 				continue;
 			}
 
@@ -234,10 +244,39 @@ class WCMW_Webhook {
 		);
 	}
 
+	/**
+	 * 웹훅 URL이 내부 네트워크 주소(SSRF 공격 벡터)를 가리키지 않는지 검증.
+	 * RFC1918 사설 대역, 루프백, 링크로컬, 예약 대역을 모두 차단.
+	 */
+	public static function is_safe_url( string $url ): bool {
+		$host = parse_url( $url, PHP_URL_HOST );
+		if ( ! $host ) {
+			return false;
+		}
+
+		$ip = gethostbyname( $host );
+
+		// gethostbyname은 DNS 조회 실패 시 입력값을 그대로 반환.
+		// 반환값이 입력과 같고 유효한 IP도 아니면 해석 불가 — 차단.
+		if ( $ip === $host && ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+			return false;
+		}
+
+		return filter_var(
+			$ip,
+			FILTER_VALIDATE_IP,
+			FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+		) !== false;
+	}
+
 	public static function test_send(): array {
 		$url = get_option( 'wcmw_test_url', '' );
 		if ( empty( $url ) ) {
 			return array( 'success' => false, 'message' => '테스트 URL이 설정되지 않았습니다.' );
+		}
+
+		if ( ! self::is_safe_url( $url ) ) {
+			return array( 'success' => false, 'message' => '허용되지 않는 URL입니다. 내부 주소로는 발송할 수 없습니다.' );
 		}
 
 		$payload = array(
